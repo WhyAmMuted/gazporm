@@ -76,6 +76,7 @@ pub struct SdtCompressor {
     dev_limit: f64,
     start_point: Option<TelemetryPoint>,
     last_point: Option<TelemetryPoint>,
+    last_emitted: Option<TelemetryPoint>,
     max_slope: f64,
     min_slope: f64,
 }
@@ -86,6 +87,7 @@ impl SdtCompressor {
             dev_limit,
             start_point: None,
             last_point: None,
+            last_emitted: None,
             max_slope: f64::INFINITY,
             min_slope: f64::NEG_INFINITY,
         }
@@ -96,6 +98,7 @@ impl SdtCompressor {
             None => {
                 self.start_point = Some(current);
                 self.last_point = Some(current);
+                self.last_emitted = Some(current);
                 return Some(current);
             }
             Some(s) => s,
@@ -123,6 +126,7 @@ impl SdtCompressor {
             self.max_slope = (current.pressure + self.dev_limit - emitted.pressure) / new_dt;
             self.min_slope = (current.pressure - self.dev_limit - emitted.pressure) / new_dt;
             self.last_point = Some(current);
+            self.last_emitted = Some(emitted);
             Some(emitted)
         } else {
             self.last_point = Some(current);
@@ -131,7 +135,13 @@ impl SdtCompressor {
     }
 
     pub fn flush(&mut self) -> Option<TelemetryPoint> {
-        self.last_point.take()
+        let last = self.last_point.take()?;
+        if self.last_emitted == Some(last) {
+            None
+        } else {
+            self.last_emitted = Some(last);
+            Some(last)
+        }
     }
 }
 
@@ -210,6 +220,28 @@ pub fn process_batch(
             "Размеры массивов times и pressures должны совпадать",
         ));
     }
+    if !ema_alpha.is_finite() || !(0.0 < ema_alpha && ema_alpha <= 1.0) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "ema_alpha должен быть конечным числом в диапазоне (0, 1]",
+        ));
+    }
+    if !sdt_dev_limit.is_finite() || sdt_dev_limit <= 0.0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "sdt_dev_limit должен быть конечным положительным числом",
+        ));
+    }
+    for (index, (&timestamp, &pressure)) in times.iter().zip(&pressures).enumerate() {
+        if !timestamp.is_finite() || !pressure.is_finite() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "times[{index}] и pressures[{index}] должны быть конечными числами"
+            )));
+        }
+        if index > 0 && timestamp <= times[index - 1] {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Массив times должен содержать строго возрастающие значения",
+            ));
+        }
+    }
 
     let mut pipeline = EdgeTelemetryPipeline::new(ema_alpha, sdt_dev_limit);
     let mut out_times = Vec::new();
@@ -241,4 +273,32 @@ fn gas_telemetry_edge(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEdgePipeline>()?;
     m.add_function(wrap_pyfunction!(process_batch, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn median_filter_removes_single_spike() {
+        let mut filter = MedianFilter3::new();
+        assert_eq!(filter.update(10.0), 10.0);
+        assert_eq!(filter.update(10.0), 10.0);
+        assert_eq!(filter.update(10.0), 10.0);
+        assert_eq!(filter.update(100.0), 10.0);
+    }
+
+    #[test]
+    fn batch_keeps_one_sample_once() {
+        let (times, pressures) = process_batch(vec![0.0], vec![42.0], 0.25, 0.3).unwrap();
+        assert_eq!(times, vec![0.0]);
+        assert_eq!(pressures, vec![42.0]);
+    }
+
+    #[test]
+    fn batch_rejects_invalid_parameters_and_timestamps() {
+        assert!(process_batch(vec![0.0], vec![1.0], 0.0, 0.3).is_err());
+        assert!(process_batch(vec![0.0], vec![1.0], 0.2, 0.0).is_err());
+        assert!(process_batch(vec![1.0, 1.0], vec![1.0, 2.0], 0.2, 0.3).is_err());
+    }
 }

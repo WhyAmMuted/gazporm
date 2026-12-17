@@ -120,7 +120,7 @@ with tab_monitor:
 
             kpi1, kpi2, kpi3, kpi4 = st.columns(4)
             kpi1.metric("Сжатие 3-х каналов (Rust)", f"{cr:.1f}x", f"Экономия {(1-1/cr)*100:.1f}%")
-            kpi2.metric("Время сжатия на Rust", f"{rust_duration_ms:.2f} мс", f"30 000 точек")
+            kpi2.metric("Время сжатия на Rust", f"{rust_duration_ms:.2f} мс", "30 000 точек")
             kpi3.metric("Текущий дебит скважины", f"{w_data['q_flow'][-1]:.0f} тыс. м³/сут")
 
             min_temp_margin = np.min(w_data["t_gas_true"] - w_data["t_hydrate_lim"])
@@ -185,10 +185,13 @@ with tab_optimizer:
         optimizer = GasPadOptimizer(GasPadClusterModel())
         res = optimizer.optimize_chokes(max_p_collector=p_coll_limit, min_hydrate_margin=hydr_safety)
 
-        st.success(
-            f"✅ Оптимизация успешно завершена! Суммарный прирост добычи: "
-            f"+{res['gain_q']:.1f} тыс. м³/сут (+{res['gain_percent']:.2f}%)"
-        )
+        if res["success"]:
+            st.success(
+                f"✅ Оптимизация успешно завершена! Суммарный прирост добычи: "
+                f"+{res['gain_q']:.1f} тыс. м³/сут (+{res['gain_percent']:.2f}%)"
+            )
+        else:
+            st.error(f"❌ Допустимое решение не найдено: {res['message']}")
 
         m1, m2, m3 = st.columns(3)
         m1.metric("Суммарная добыча куста", f"{res['eval_after']['total_q']:.1f} тыс. м³", f"+{res['gain_q']:.1f} тыс. м³/сут")
@@ -209,9 +212,9 @@ with tab_optimizer:
             })
         st.table(table_data)
 
-        st.info(
-            f"💡 **Технологический результат оптимизации:** "
-            f"На Скважине 102 (гидратоопасной) положение штуцера скорректировано для уменьшения дросселирования, "
-            f"что ликвидировало просадку температуры и устранило риск ледяной пробки. "
-            f"Освободившийся резерв отбора перераспределен на Скважины 101 и 104, обеспечив дополнительную добычу без нарушения режима."
-        )
+        if res["success"]:
+            st.info(
+                "💡 **Технологический результат оптимизации:** "
+                "режим рассчитан с соблюдением заданных ограничений. Перед применением уставок "
+                "в реальном контуре управления требуется независимая технологическая проверка."
+            )

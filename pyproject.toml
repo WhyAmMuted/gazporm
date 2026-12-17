@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "gas-telemetry-edge"
+version = "0.1.0"
+description = "Edge telemetry filtering and compression for a gas-well pad simulator"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "streamlit>=1.35",
+]
+
+[tool.maturin]
+module-name = "gas_telemetry_edge"
+bindings = "pyo3"

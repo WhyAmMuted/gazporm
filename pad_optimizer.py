@@ -112,7 +112,8 @@ class GasPadOptimizer:
         eval_after = self.evaluate_pad(best_x)
 
         return {
-            "success": opt_result.success,
+            "success": bool(opt_result.success),
+            "message": str(opt_result.message),
             "chokes_before": x0,
             "chokes_after": best_x,
             "eval_before": eval_before,
